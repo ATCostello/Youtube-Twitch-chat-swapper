@@ -299,19 +299,53 @@
     return { header, toggleBtn, titleLabel, input, controls, collapseBtn };
   }
 
+  function isTheaterMode() {
+    const player = document.querySelector('ytd-watch-flexy');
+    return player && player.hasAttribute('theater');
+  }
+
+  function getYoutubeNavbarHeight() {
+    const masthead = document.querySelector('ytd-masthead, #masthead');
+    const DEFAULT_NAVBAR_HEIGHT = 56;
+    return masthead ? masthead.offsetHeight : DEFAULT_NAVBAR_HEIGHT;
+  }
+
+  function applyTheaterModeStyles(element, navbarHeight) {
+    element.style.position = 'fixed';
+    element.style.right = '0';
+    element.style.top = navbarHeight + 'px';
+    element.style.width = '402px';
+    element.style.height = `calc(100vh - ${navbarHeight}px)`;
+    element.style.maxHeight = `calc(100vh - ${navbarHeight}px)`;
+    element.style.zIndex = '2000';
+  }
+
+  function applyNormalModeStyles(element, savedHeight) {
+    element.style.position = 'relative';
+    element.style.right = 'auto';
+    element.style.top = 'auto';
+    element.style.width = '100%';
+    element.style.height = savedHeight || '400px';
+    element.style.maxHeight = '90vh';
+    element.style.zIndex = 'auto';
+  }
+
+  function retryChatInitialization() {
+    if (!window._ytTwitchSwapperPending) {
+      window._ytTwitchSwapperPending = true;
+      setTimeout(function() {
+        window._ytTwitchSwapperPending = false;
+        runSwapper();
+      }, 1000);
+    }
+  }
+
   function runSwapper() {
 
     const ytChat = document.querySelector('ytd-live-chat-frame');
 
     if (!ytChat) {
-      // Wait for chat to be present then rerun
-      if (!window._ytTwitchSwapperPending) {
-        window._ytTwitchSwapperPending = true;
-        setTimeout(function() {
-          window._ytTwitchSwapperPending = false;
-          runSwapper();
-        }, 1000);
-      }
+      retryChatInitialization();
       return;
     }
 
@@ -355,6 +389,42 @@
       resizeBox.style.boxSizing = 'border-box';
       ytChat.parentNode.insertBefore(resizeBox, ytChat);
     }
+
+    function updateChatPosition() {
+      const savedHeight = localStorage.getItem(chatHeightKey);
+      
+      if (isTheaterMode()) {
+        const navbarHeight = getYoutubeNavbarHeight();
+        applyTheaterModeStyles(resizeBox, navbarHeight);
+      } else {
+        applyNormalModeStyles(resizeBox, savedHeight);
+      }
+    }
+
+    function observeTheaterModeChanges() {
+      if (window._ytTwitchTheaterObserver) {
+        window._ytTwitchTheaterObserver.disconnect();
+      }
+
+      const player = document.querySelector('ytd-watch-flexy');
+      if (!player) return;
+
+      window._ytTwitchTheaterObserver = new MutationObserver(function(mutations) {
+        mutations.forEach(function(mutation) {
+          if (mutation.type === 'attributes' && mutation.attributeName === 'theater') {
+            updateChatPosition();
+          }
+        });
+      });
+
+      window._ytTwitchTheaterObserver.observe(player, {
+        attributes: true,
+        attributeFilter: ['theater']
+      });
+    }
+
+    updateChatPosition();
+    observeTheaterModeChanges();
 
     let embedBox = document.getElementById('yt-twitch-embedbox');
 
@@ -447,13 +517,14 @@
       updateToggleLabel();
     };
 
-    resizeBox.addEventListener('mouseup', function () {
-      localStorage.setItem(chatHeightKey, resizeBox.style.height);
-    });
+    function saveChatHeightIfNotInTheaterMode() {
+      if (!isTheaterMode()) {
+        localStorage.setItem(chatHeightKey, resizeBox.style.height);
+      }
+    }
 
-    resizeBox.addEventListener('touchend', function () {
-      localStorage.setItem(chatHeightKey, resizeBox.style.height);
-    });
+    resizeBox.addEventListener('mouseup', saveChatHeightIfNotInTheaterMode);
+    resizeBox.addEventListener('touchend', saveChatHeightIfNotInTheaterMode);
 
     ytChat.style.display = 'none';
 
