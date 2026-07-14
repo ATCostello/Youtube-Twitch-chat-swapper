@@ -3,6 +3,8 @@
 
 (function () {
 
+  const STORAGE_PREFIX = 'yt-twitch-chat-swapper:';
+
   function getChannelName() {
     let name = null;
     let link = document.querySelector('ytd-channel-name a, #owner-name a');
@@ -43,11 +45,41 @@
       let m = link.href.match(/youtube.com\/(user|c|channel|@)([\w\d_\-.]*)/i);
       if (m && m[2]) ytChannelId = m[2];
     }
-    return ytChannelId ? `yt-twitch-chat-swapper:override_${ytChannelId}` : (channelName ? `yt-twitch-chat-swapper:override_${channelName}` : null);
+    return ytChannelId ? `${STORAGE_PREFIX}override_${ytChannelId}` : (channelName ? `${STORAGE_PREFIX}override_${channelName}` : null);
+  }
+
+  function isDarkMode() {
+    const stored = localStorage.getItem(`${STORAGE_PREFIX}theme`);
+    if (stored === 'dark') return true;
+    if (stored === 'light') return false;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+
+  function getThemeColors() {
+    const dark = isDarkMode();
+    return {
+      dark,
+      headerBg: dark ? '#18181b' : '#f9f9f9',
+      headerBorder: dark ? '#333' : '#ddd',
+      textPrimary: dark ? '#fff' : '#0f0f0f',
+      textSecondary: dark ? '#ccc' : '#555',
+      textMuted: dark ? '#aaa' : '#666',
+      inputBg: dark ? '#232323' : '#fff',
+      inputBorder: dark ? '#6337c3' : '#ccc',
+      btnBg: dark ? '#222' : '#eee',
+      btnBorder: dark ? '#6337c3' : '#ccc',
+      btnHoverBg: dark ? '#333' : '#ddd',
+      toggleBg: '#9147ff',
+      toggleHoverBg: '#772ce8',
+      embedBg: dark ? '#18181b' : '#fff',
+      resultColor: dark ? '#fff' : '#333',
+      checkboxAccent: '#9147ff',
+    };
   }
 
   function styleButton(btn) {
-    btn.style.background = '#9147ff';
+    const c = getThemeColors();
+    btn.style.background = c.toggleBg;
     btn.style.color = '#fff';
     btn.style.fontWeight = 'bold';
     btn.style.fontSize = '13px';
@@ -58,28 +90,120 @@
     btn.style.boxShadow = '0 1px 4px #9147ff28';
     btn.style.transition = 'background 0.18s';
     btn.style.marginRight = '2px';
-    btn.onmouseover = () => { btn.style.background = '#772ce8'; };
-    btn.onmouseout = () => { btn.style.background = '#9147ff'; };
+    btn.onmouseover = () => { btn.style.background = c.toggleHoverBg; };
+    btn.onmouseout = () => { btn.style.background = c.toggleBg; };
   }
 
-  function ensureHeader(channelName, storageKey, onUpdateChannel, chatType) {
+  function applyThemeToElement(el, props) {
+    Object.keys(props).forEach(k => { el.style[k] = props[k]; });
+  }
 
-    // Remove old header if present
-    let oldH = document.getElementById('yt-twitch-header-wrap');
-    if (oldH) oldH.remove();
+
+  function ensureSecondaryVisible() {
+    const secondary = document.getElementById('secondary');
+    if (secondary) {
+      secondary.removeAttribute('hidden');
+      secondary.style.setProperty('display', 'flex', 'important');
+      secondary.style.setProperty('width', '400px', 'important');
+      secondary.style.setProperty('min-width', '400px', 'important');
+      secondary.style.setProperty('max-width', '400px', 'important');
+      secondary.style.setProperty('flex-shrink', '0', 'important');
+      secondary.style.setProperty('flex-basis', '400px', 'important');
+      secondary.style.setProperty('visibility', 'visible', 'important');
+      secondary.style.setProperty('height', '100%', 'important');
+      secondary.style.setProperty('max-height', 'none', 'important');
+      secondary.style.setProperty('min-height', '0', 'important');
+      secondary.style.setProperty('overflow', 'visible', 'important');
+      secondary.style.setProperty('opacity', '1', 'important');
+    }
+    const secondaryInner = document.getElementById('secondary-inner');
+    if (secondaryInner) {
+      secondaryInner.removeAttribute('hidden');
+      secondaryInner.style.setProperty('display', 'flex', 'important');
+      secondaryInner.style.setProperty('flex-direction', 'column', 'important');
+      secondaryInner.style.setProperty('height', '100%', 'important');
+      secondaryInner.style.setProperty('max-height', 'none', 'important');
+      secondaryInner.style.setProperty('visibility', 'visible', 'important');
+      secondaryInner.style.setProperty('overflow', 'hidden', 'important');
+      secondaryInner.style.setProperty('opacity', '1', 'important');
+    }
+    const columns = document.getElementById('columns');
+    if (columns) {
+      columns.removeAttribute('hidden');
+      columns.style.setProperty('display', 'flex', 'important');
+      columns.style.setProperty('visibility', 'visible', 'important');
+      columns.style.setProperty('height', '100%', 'important');
+      columns.style.setProperty('overflow', 'visible', 'important');
+      columns.style.setProperty('opacity', '1', 'important');
+    }
+  }
+
+  function cleanupSwapper() {
+    if (window._ytTwitchHeaderObserver) {
+      window._ytTwitchHeaderObserver.disconnect();
+      window._ytTwitchHeaderObserver = null;
+    }
+    if (window._ytTwitchTheatreObserver) {
+      window._ytTwitchTheatreObserver.disconnect();
+      window._ytTwitchTheatreObserver = null;
+    }
+    if (window._ytTwitchSecondaryObserver) {
+      window._ytTwitchSecondaryObserver.disconnect();
+      window._ytTwitchSecondaryObserver = null;
+    }
+    if (window._ytTwitchColumnsObserver) {
+      window._ytTwitchColumnsObserver.disconnect();
+      window._ytTwitchColumnsObserver = null;
+    }
+    if (window._ytTwitchNavHandler) {
+      document.removeEventListener('yt-navigate-finish', window._ytTwitchNavHandler);
+      window._ytTwitchNavHandler = null;
+    }
+    // Remove our elements
+    const ids = ['yt-twitch-header-wrap', 'yt-twitch-resizable', 'yt-twitch-embedbox'];
+    ids.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    });
+    // Restore native chat
+    const ytChat = document.querySelector('ytd-live-chat-frame');
+    if (ytChat) ytChat.style.display = '';
+    // Reset secondary column styles
+    const secondary = document.getElementById('secondary');
+    if (secondary) {
+      ['display','width','min-width','max-width','flex-shrink','flex-basis','visibility','height','max-height','min-height','overflow','opacity'].forEach(p => secondary.style.removeProperty(p));
+    }
+    const secondaryInner = document.getElementById('secondary-inner');
+    if (secondaryInner) {
+      ['display','flex-direction','height','max-height','visibility','overflow','opacity'].forEach(p => secondaryInner.style.removeProperty(p));
+    }
+    const columns = document.getElementById('columns');
+    if (columns) {
+      ['display','visibility','height','overflow','opacity'].forEach(p => columns.style.removeProperty(p));
+    }
+    const panels = document.getElementById('panels-full-bleed-container');
+    if (panels) {
+      ['visibility','opacity','overflow'].forEach(p => panels.style.removeProperty(p));
+    }
+  }
+
+  function buildHeader(channelName, storageKey, onUpdateChannel, chatType) {
+    const c = getThemeColors();
+
     let header = document.createElement('div');
     header.id = 'yt-twitch-header-wrap';
     header.style.width = '100%';
-    header.style.background = '#18181b';
-    header.style.borderBottom = '1px solid #222';
+    header.style.background = c.headerBg;
+    header.style.borderBottom = `1px solid ${c.headerBorder}`;
     header.style.padding = '14px 12px 10px 12px';
     header.style.display = 'flex';
     header.style.flexDirection = 'column';
     header.style.alignItems = 'center';
     header.style.zIndex = '999';
     header.style.boxSizing = 'border-box';
+    header.style.flexShrink = '0';
+    header.style.transition = 'background 0.25s, border-color 0.25s';
 
-    // Title row
     const titleRow = document.createElement('div');
     titleRow.style.display = 'flex';
     titleRow.style.width = '100%';
@@ -88,67 +212,94 @@
 
     const titleLabel = document.createElement('div');
     titleLabel.id = 'yt-twitch-topmsg';
-    titleLabel.innerText = 'Twitch Chat';
-    titleLabel.style.color = '#fff';
-    titleLabel.style.fontWeight = 'bold';
-    titleLabel.style.fontSize = '17px';
-    titleLabel.style.letterSpacing = '.3px';
-    titleLabel.style.flex = '1 1 auto';
-    titleLabel.style.alignSelf = 'flex-start';
+    titleLabel.innerText = chatType === 'twitch' ? 'Twitch Chat' : 'YouTube Chat';
+    applyThemeToElement(titleLabel, {
+      color: c.textPrimary,
+      fontWeight: 'bold',
+      fontSize: '17px',
+      letterSpacing: '.3px',
+      flex: '1 1 auto',
+      alignSelf: 'flex-start',
+      transition: 'color 0.25s',
+    });
+
+    const themeBtn = document.createElement('button');
+    themeBtn.id = 'yt-twitch-themebtn';
+    themeBtn.textContent = c.dark ? '\u2600' : '\u263E';
+    themeBtn.title = 'Toggle dark/light mode';
+    applyThemeToElement(themeBtn, {
+      marginLeft: '6px',
+      background: c.btnBg,
+      color: c.textPrimary,
+      border: `1px solid ${c.btnBorder}`,
+      borderRadius: '50%',
+      width: '26px',
+      height: '26px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      fontSize: '14px',
+      lineHeight: '1',
+      cursor: 'pointer',
+      transition: 'background 0.25s, color 0.25s, border-color 0.25s',
+    });
+    themeBtn.onclick = function () {
+      localStorage.setItem(`${STORAGE_PREFIX}theme`, isDarkMode() ? 'light' : 'dark');
+      cleanupSwapper();
+      setTimeout(runSwapper, 100);
+    };
 
     const toggleBtn = document.createElement('button');
     toggleBtn.id = 'yt-twitch-togglebtn';
-    toggleBtn.textContent = 'Show YouTube Chat';
-    toggleBtn.style.marginLeft = '10px';
-    toggleBtn.style.background = '#222';
-    toggleBtn.style.color = '#fff';
-    toggleBtn.style.fontWeight = 'bold';
-    toggleBtn.style.border = '1px solid #6337c3';
-    toggleBtn.style.borderRadius = '5px';
-    toggleBtn.style.padding = '4px 12px';
-    toggleBtn.style.fontSize = '13px';
-    toggleBtn.style.cursor = 'pointer';
+    toggleBtn.textContent = chatType === 'twitch' ? 'Show YouTube Chat' : 'Show Twitch Chat';
+    applyThemeToElement(toggleBtn, {
+      marginLeft: '10px',
+      background: c.btnBg,
+      color: c.textPrimary,
+      fontWeight: 'bold',
+      border: `1px solid ${c.btnBorder}`,
+      borderRadius: '5px',
+      padding: '4px 12px',
+      fontSize: '13px',
+      cursor: 'pointer',
+      transition: 'background 0.25s, color 0.25s, border-color 0.25s',
+    });
 
     const collapseBtn = document.createElement('button');
     collapseBtn.innerHTML = '&#9660;';
     collapseBtn.title = 'Show/hide chat controls';
-    collapseBtn.style.marginLeft = '6px';
-    collapseBtn.style.background = '#222';
-    collapseBtn.style.color = '#eee';
-    collapseBtn.style.fontWeight = 'bold';
-    collapseBtn.style.border = '1px solid #6337c3';
-    collapseBtn.style.borderRadius = '50%';
-    collapseBtn.style.width = '26px';
-    collapseBtn.style.height = '26px';
-    collapseBtn.style.display = 'flex';
-    collapseBtn.style.alignItems = 'center';
-    collapseBtn.style.justifyContent = 'center';
-    collapseBtn.style.fontSize = '14px';
-    collapseBtn.style.lineHeight = '1';
-    collapseBtn.style.cursor = 'pointer';
+    applyThemeToElement(collapseBtn, {
+      marginLeft: '6px',
+      background: c.btnBg,
+      color: c.textSecondary,
+      fontWeight: 'bold',
+      border: `1px solid ${c.btnBorder}`,
+      borderRadius: '50%',
+      width: '26px',
+      height: '26px',
+      display: chatType === 'twitch' ? 'flex' : 'none',
+      alignItems: 'center',
+      justifyContent: 'center',
+      fontSize: '14px',
+      lineHeight: '1',
+      cursor: 'pointer',
+      transition: 'background 0.25s, color 0.25s, border-color 0.25s',
+    });
+
     titleRow.appendChild(titleLabel);
+    titleRow.appendChild(themeBtn);
     titleRow.appendChild(toggleBtn);
     titleRow.appendChild(collapseBtn);
     header.appendChild(titleRow);
 
-    // Controls (collapsible)
     const controls = document.createElement('div');
     controls.id = 'yt-twitch-collapsible';
     controls.style.width = '100%';
-    controls.style.transition = 'max-height 0.20s';
     controls.style.overflow = 'hidden';
 
-    // Per-channel key for collapsible state
-    const collKey = 'yt-twitch-collapsible-collapsed-' + channelName;
-    let collapsed = false;
-
-    // Restore collapsible status from localStorage for this channel
-    if (chatType === 'twitch') {
-      collapsed = localStorage.getItem(collKey) === 'true';
-      controls.style.display = collapsed ? 'none' : 'block';
-      collapseBtn.innerHTML = collapsed ? '&#9650;' : '&#9660;';
-    }
-    controls.style.display = (chatType === 'twitch') ? (collapsed ? 'none' : 'block') : 'none';
+    const collKey = `${STORAGE_PREFIX}collapsible-collapsed-` + channelName;
+    let collapsed = chatType === 'twitch' && localStorage.getItem(collKey) === 'true';
+    controls.style.display = collapsed ? 'none' : (chatType === 'twitch' ? 'block' : 'none');
 
     collapseBtn.onclick = function () {
       collapsed = !collapsed;
@@ -158,60 +309,71 @@
     };
 
     const explain = document.createElement('div');
-    explain.innerHTML = "Replace YouTube chat with Twitch chat automatically. <small style='color:#aaa'>(enter a channel to override)</small>";
-    explain.style.color = '#eee';
-    explain.style.fontSize = '14px';
-    explain.style.marginBottom = '7px';
-    explain.style.alignSelf = 'flex-start';
+    explain.innerHTML = "Replace YouTube chat with Twitch chat automatically. <small style='color:" + c.textMuted + "'>(enter a channel to override)</small>";
+    applyThemeToElement(explain, {
+      color: c.textSecondary,
+      fontSize: '14px',
+      marginBottom: '7px',
+      alignSelf: 'flex-start',
+      transition: 'color 0.25s',
+    });
 
-    // Input row
     const inputRow = document.createElement('div');
-    inputRow.style.display = 'flex';
-    inputRow.style.alignItems = 'center';
-    inputRow.style.gap = '7px';
-    inputRow.style.marginBottom = '3px';
-    inputRow.style.alignSelf = 'stretch';
-    inputRow.style.width = '100%';
-    inputRow.style.overflow = 'hidden';
-    inputRow.style.minWidth = '0';
-    inputRow.style.flexWrap = 'nowrap';
-    inputRow.style.maxWidth = '100%';
+    applyThemeToElement(inputRow, {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '7px',
+      marginBottom: '3px',
+      alignSelf: 'stretch',
+      width: '100%',
+      overflow: 'hidden',
+      minWidth: '0',
+      flexWrap: 'nowrap',
+      maxWidth: '100%',
+    });
+
     const label = document.createElement('span');
     label.textContent = 'Channel:';
-    label.style.color = '#aaa';
-    label.style.fontSize = '13px';
-    label.style.marginRight = '2px';
+    applyThemeToElement(label, {
+      color: c.textMuted,
+      fontSize: '13px',
+      marginRight: '2px',
+      transition: 'color 0.25s',
+    });
+
     const input = document.createElement('input');
     input.type = 'text';
     input.value = channelName;
     input.placeholder = 'Twitch channel name...';
-    input.style.padding = '4px 8px';
-    input.style.border = '1px solid #6337c3';
-    input.style.background = '#232323';
-    input.style.color = '#eee';
-    input.style.borderRadius = '5px';
-    input.style.fontSize = '13px';
-    input.style.flex = '1 1 0';
-    input.style.minWidth = '0';
-    input.style.maxWidth = '100%';
-    input.style.boxSizing = 'border-box';
-    input.style.overflow = 'hidden';
+    applyThemeToElement(input, {
+      padding: '4px 8px',
+      border: `1px solid ${c.inputBorder}`,
+      background: c.inputBg,
+      color: c.textSecondary,
+      borderRadius: '5px',
+      fontSize: '13px',
+      flex: '1 1 0',
+      minWidth: '0',
+      maxWidth: '100%',
+      boxSizing: 'border-box',
+      overflow: 'hidden',
+      transition: 'background 0.25s, color 0.25s, border-color 0.25s',
+    });
+
     const popoutBtn = document.createElement('button');
     popoutBtn.textContent = 'Popout';
     styleButton(popoutBtn);
     popoutBtn.style.flex = '0 1 auto';
     popoutBtn.style.minWidth = '0';
-    popoutBtn.style.maxWidth = '100%';
     popoutBtn.style.boxSizing = 'border-box';
-    popoutBtn.style.overflow = 'hidden';
+
     const overrideBtn = document.createElement('button');
     overrideBtn.textContent = 'Override';
     styleButton(overrideBtn);
     overrideBtn.style.flex = '0 1 auto';
     overrideBtn.style.minWidth = '0';
-    overrideBtn.style.maxWidth = '100%';
     overrideBtn.style.boxSizing = 'border-box';
-    overrideBtn.style.overflow = 'hidden';
+
     inputRow.appendChild(label);
     inputRow.appendChild(input);
     inputRow.appendChild(overrideBtn);
@@ -221,66 +383,27 @@
 
     const resultMsg = document.createElement('div');
     resultMsg.id = 'yt-twitch-resultmsg';
-    resultMsg.style.color = '#fff';
-    resultMsg.style.fontSize = '12px';
-    resultMsg.style.marginTop = '4px';
-    resultMsg.style.height = '16px';
-    resultMsg.style.alignSelf = 'flex-start';
+    applyThemeToElement(resultMsg, {
+      color: c.resultColor,
+      fontSize: '12px',
+      marginTop: '4px',
+      height: '16px',
+      alignSelf: 'flex-start',
+      transition: 'color 0.25s',
+    });
     controls.appendChild(resultMsg);
     header.appendChild(controls);
 
-    // Insert header above embed chat
-    function insertHeaderAboveChat() {
-      const resizableBox = document.getElementById('yt-twitch-resizable');
-      if (resizableBox) {
-        if (resizableBox.firstChild !== header) {
-          resizableBox.insertBefore(header, resizableBox.firstChild);
-        }
-        return;
-      }
-      // fallback: insert above ytd-live-chat-frame
-      const chatFrame = document.querySelector('ytd-live-chat-frame');
-      if (chatFrame && chatFrame.parentNode) {
-        if (chatFrame.previousSibling !== header) {
-          chatFrame.parentNode.insertBefore(header, chatFrame);
-        }
-      }
-    }
-    insertHeaderAboveChat();
-
-    if (window._ytTwitchHeaderObserver) {
-      window._ytTwitchHeaderObserver.disconnect();
-    }
-    // MutationObserver should watch the main chat container's parent
-    let parent = null;
-    // Prefer the resizable box, fallback to chat frame's parent
-    const resizableBox = document.getElementById('yt-twitch-resizable');
-    if (resizableBox) {
-      parent = resizableBox.parentNode;
-    } else {
-      const chatFrame = document.querySelector('ytd-live-chat-frame');
-      if (chatFrame) parent = chatFrame.parentNode;
-    }
-    if (parent) {
-      window._ytTwitchHeaderObserver = new MutationObserver(function() {
-        insertHeaderAboveChat();
-      });
-      window._ytTwitchHeaderObserver.observe(parent, {childList:true});
-    }
-
-    // Popout chat
     popoutBtn.onclick = function () {
       let ch = input.value.trim();
-
       if (!ch) {
         resultMsg.textContent = 'Please enter a Twitch channel.';
         resultMsg.style.color = '#ff8c8c';
         return;
       }
-
       window.open(`https://www.twitch.tv/popout/${ch}/chat?popout=`, '_blank');
       resultMsg.textContent = `Opened chat for: ${ch}`;
-      resultMsg.style.color = '#fff';
+      resultMsg.style.color = '#b0ffa0';
       if (onUpdateChannel) onUpdateChannel(ch);
     };
 
@@ -299,12 +422,19 @@
     return { header, toggleBtn, titleLabel, input, controls, collapseBtn };
   }
 
+  function isTheatreMode() {
+    const wf = document.querySelector('ytd-watch-flexy');
+    return wf && wf.hasAttribute('theater');
+  }
+
   function runSwapper() {
 
     const ytChat = document.querySelector('ytd-live-chat-frame');
+    const secondaryInner = document.getElementById('secondary-inner');
+    const theatre = isTheatreMode();
 
-    if (!ytChat) {
-      // Wait for chat to be present then rerun
+    // In theatre mode secondary-inner may not exist — that's fine
+    if (!secondaryInner && !theatre) {
       if (!window._ytTwitchSwapperPending) {
         window._ytTwitchSwapperPending = true;
         setTimeout(function() {
@@ -322,51 +452,104 @@
       channelName = localStorage.getItem(storageKey);
     }
 
-    // Per channel chat type and chat height
-    const chatTypeKey = 'yt-twitch-chat-toggle-' + channelName;
+    const chatTypeKey = `${STORAGE_PREFIX}chat-toggle-` + channelName;
     let chatType = localStorage.getItem(chatTypeKey) || 'youtube';
-    let chatHeightKey = 'yt-twitch-chat-height-' + channelName;
+    let chatHeightKey = `${STORAGE_PREFIX}chat-height-` + channelName;
     let currentChannel = channelName;
 
-    // main UI header and embed logic --
-    let updateEmbed = (newChannel) => {
-      currentChannel = newChannel;
-      // If in Twitch mode, refresh chat:
-      if (chatType === 'twitch') setChatEmbed('twitch');
-    };
+    // Hide native chat if present
+    if (ytChat) ytChat.style.display = 'none';
 
-    let { toggleBtn, titleLabel, input, controls, collapseBtn } = ensureHeader(currentChannel, storageKey, updateEmbed, chatType);
+    // Force secondary column visible (YouTube collapses it when chat is hidden)
+    if (!theatre) ensureSecondaryVisible();
 
-    // Resizable container for chat
+    // Determine host container
+    let host;
+    if (theatre) {
+      host = document.getElementById('panels-full-bleed-container');
+      if (host) {
+        host.removeAttribute('hidden');
+        host.style.setProperty('visibility', 'visible', 'important');
+        host.style.setProperty('opacity', '1', 'important');
+        host.style.setProperty('overflow', 'visible', 'important');
+      }
+    } else {
+      host = secondaryInner;
+    }
+
+    if (!host) return;
+
+    // Create resizeBox first so header can attach to it
     let resizeBox = document.getElementById('yt-twitch-resizable');
-
     if (!resizeBox) {
       resizeBox = document.createElement('div');
       resizeBox.id = 'yt-twitch-resizable';
-      resizeBox.style.width = '100%';
-      resizeBox.style.minHeight = '250px';
-      resizeBox.style.maxHeight = '90vh';
-      resizeBox.style.overflow = 'auto';
-      resizeBox.style.resize = 'vertical';
-      resizeBox.style.display = 'flex';
-      resizeBox.style.flexDirection = 'column';
-      resizeBox.style.position = 'relative';
-      resizeBox.style.height = localStorage.getItem(chatHeightKey) || '400px';
-      resizeBox.style.boxSizing = 'border-box';
-      ytChat.parentNode.insertBefore(resizeBox, ytChat);
+      applyThemeToElement(resizeBox, {
+        width: '100%',
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        flexShrink: '0',
+      });
     }
 
-    let embedBox = document.getElementById('yt-twitch-embedbox');
+    if (theatre) {
+      resizeBox.style.position = 'absolute';
+      resizeBox.style.top = '0';
+      resizeBox.style.left = '0';
+      resizeBox.style.right = '0';
+      resizeBox.style.bottom = '0';
+      resizeBox.style.height = 'auto';
+      resizeBox.style.minHeight = '0';
+      resizeBox.style.maxHeight = 'none';
+      resizeBox.style.resize = 'none';
+    } else {
+      resizeBox.style.position = 'relative';
+      resizeBox.style.top = '';
+      resizeBox.style.left = '';
+      resizeBox.style.right = '';
+      resizeBox.style.bottom = '';
+      resizeBox.style.height = localStorage.getItem(chatHeightKey) || '400px';
+      resizeBox.style.minHeight = '250px';
+      resizeBox.style.maxHeight = '90vh';
+      resizeBox.style.resize = 'vertical';
+    }
 
+    // Insert resizeBox into host
+    if (resizeBox.parentNode !== host) {
+      host.insertBefore(resizeBox, host.firstChild);
+    }
+
+    // Now build and insert the header
+    let updateEmbed = (newChannel) => {
+      currentChannel = newChannel;
+      if (chatType === 'twitch') setChatEmbed('twitch');
+    };
+
+    const oldHeader = document.getElementById('yt-twitch-header-wrap');
+    if (oldHeader) oldHeader.remove();
+
+    let { header, toggleBtn, titleLabel, input, controls, collapseBtn } = buildHeader(currentChannel, storageKey, updateEmbed, chatType);
+    resizeBox.insertBefore(header, resizeBox.firstChild);
+
+    const c = getThemeColors();
+
+    // Embed container
+    let embedBox = document.getElementById('yt-twitch-embedbox');
     if (!embedBox) {
       embedBox = document.createElement('div');
       embedBox.id = 'yt-twitch-embedbox';
-      embedBox.style.width = '100%';
-      embedBox.style.flex = '1 1 100%';
-      embedBox.style.height = '100%';
-      embedBox.style.display = 'flex';
-      embedBox.style.flexDirection = 'column';
-      embedBox.style.boxSizing = 'border-box';
+      applyThemeToElement(embedBox, {
+        width: '100%',
+        flex: '1 1 0',
+        display: 'flex',
+        flexDirection: 'column',
+        boxSizing: 'border-box',
+        overflow: 'hidden',
+        minHeight: '0',
+      });
       resizeBox.appendChild(embedBox);
     }
 
@@ -374,26 +557,16 @@
       embedBox.innerHTML = '';
       const iframe = document.createElement('iframe');
       iframe.setAttribute('scrolling', 'no');
-      iframe.style.flex = '1 1 100%';
-      iframe.style.width = '100%';
-      iframe.style.height = '100%';
-      iframe.style.minHeight = '0';
-      iframe.style.boxSizing = 'border-box';
-      iframe.style.border = 'none';
-      iframe.style.background = '#18181b';
+      applyThemeToElement(iframe, {
+        flex: '1 1 0',
+        width: '100%',
+        minHeight: '0',
+        boxSizing: 'border-box',
+        border: 'none',
+        background: c.embedBg,
+      });
       if (type === 'twitch') {
-        // Robust dark mode detection
-        let html = document.documentElement;
-        let body = document.body;
-        let isDark = false;
-        if (html.classList.contains('dark') || body.classList.contains('dark')) {
-          isDark = true;
-        }
-        // Also check YouTube CSS variables for dark mode
-        if (!isDark) {
-          const bgCol = getComputedStyle(html).getPropertyValue('--yt-spec-general-background-a');
-          if (bgCol && bgCol.trim() === '#0f0f0f') isDark = true;
-        }
+        let isDark = isDarkMode();
         let parentParam = 'parent=www.youtube.com';
         let url = `https://www.twitch.tv/embed/${currentChannel}/chat?${isDark ? 'darkpopout&' : ''}${parentParam}`;
         iframe.src = url;
@@ -405,8 +578,8 @@
           if (params.has('v')) vid = params.get('v');
         } else if (m) { vid = m[1]; }
         if (!vid) {
-          let wf = document.querySelector('ytd-watch-flexy');
-          if (wf && wf.hasAttribute('video-id')) vid = wf.getAttribute('video-id');
+          let wf2 = document.querySelector('ytd-watch-flexy');
+          if (wf2 && wf2.hasAttribute('video-id')) vid = wf2.getAttribute('video-id');
         }
         if (vid) {
           iframe.src = `https://www.youtube.com/live_chat?v=${vid}&is_popout=1`;
@@ -417,7 +590,6 @@
       embedBox.appendChild(iframe);
     }
 
-    // Initial load
     setChatEmbed(chatType);
 
     function updateToggleLabel() {
@@ -425,16 +597,16 @@
         toggleBtn.textContent = 'Show YouTube Chat';
         titleLabel.innerText = 'Twitch Chat';
         const ch = input.value.trim() || channelName;
-        const k = 'yt-twitch-collapsible-collapsed-' + ch;
+        const k = `${STORAGE_PREFIX}collapsible-collapsed-` + ch;
         let collapsed = localStorage.getItem(k) === 'true';
         controls.style.display = collapsed ? 'none' : 'block';
         collapseBtn.innerHTML = collapsed ? '&#9650;' : '&#9660;';
-        if(collapseBtn) collapseBtn.style.display = 'flex';
+        collapseBtn.style.display = 'flex';
       } else {
         toggleBtn.textContent = 'Show Twitch Chat';
         titleLabel.innerText = 'YouTube Chat';
         controls.style.display = 'none';
-        if(collapseBtn) collapseBtn.style.display = 'none';
+        collapseBtn.style.display = 'none';
       }
     }
 
@@ -450,13 +622,61 @@
     resizeBox.addEventListener('mouseup', function () {
       localStorage.setItem(chatHeightKey, resizeBox.style.height);
     });
-
     resizeBox.addEventListener('touchend', function () {
       localStorage.setItem(chatHeightKey, resizeBox.style.height);
     });
 
-    ytChat.style.display = 'none';
+    // Observer: keep fighting YouTube when it tries to collapse #secondary
+    if (window._ytTwitchSecondaryObserver) {
+      window._ytTwitchSecondaryObserver.disconnect();
+    }
+    const secondary = document.getElementById('secondary');
+    if (secondary) {
+      window._ytTwitchSecondaryObserver = new MutationObserver(function() {
+        ensureSecondaryVisible();
+      });
+      window._ytTwitchSecondaryObserver.observe(secondary, { attributes: true, attributeFilter: ['style', 'hidden', 'class'] });
+      const secondaryInnerEl = document.getElementById('secondary-inner');
+      if (secondaryInnerEl) {
+        window._ytTwitchSecondaryObserver.observe(secondaryInnerEl, { attributes: true, attributeFilter: ['style', 'hidden'] });
+      }
+    }
 
+    // Observer: keep fighting YouTube when it tries to collapse #columns
+    if (window._ytTwitchColumnsObserver) {
+      window._ytTwitchColumnsObserver.disconnect();
+    }
+    const columns = document.getElementById('columns');
+    if (columns) {
+      window._ytTwitchColumnsObserver = new MutationObserver(function() {
+        ensureSecondaryVisible();
+      });
+      window._ytTwitchColumnsObserver.observe(columns, { attributes: true, attributeFilter: ['style', 'hidden', 'class'] });
+    }
+
+    // Theatre mode observer — re-run when user toggles theatre
+    if (window._ytTwitchTheatreObserver) {
+      window._ytTwitchTheatreObserver.disconnect();
+    }
+    const watchFlexy = document.querySelector('ytd-watch-flexy');
+    if (watchFlexy) {
+      window._ytTwitchTheatreObserver = new MutationObserver(function () {
+        cleanupSwapper();
+        setTimeout(runSwapper, 300);
+      });
+      window._ytTwitchTheatreObserver.observe(watchFlexy, { attributes: true, attributeFilter: ['theater'] });
+    }
+
+    console.log('[TwitchChatSwapper] Host:', host.id || host.tagName, '| Theatre:', theatre);
+  }
+
+  // --- Navigation detection ---
+  function onNavigate() {
+    window._ytTwitchCleaningUp = true;
+    cleanupSwapper();
+    window._ytTwitchCleaningUp = false;
+    lastUrl = location.href;
+    setTimeout(runSwapper, 2000);
   }
 
   let lastUrl = location.href;
@@ -464,11 +684,16 @@
   if (!window._ytTwitchSwapperInterval) {
     window._ytTwitchSwapperInterval = setInterval(function () {
       if (location.href !== lastUrl) {
-        lastUrl = location.href;
-        setTimeout(runSwapper, 2000);
+        onNavigate();
       }
     }, 1000);
   }
+
+  if (!window._ytTwitchNavBound) {
+    window._ytTwitchNavBound = true;
+    document.addEventListener('yt-navigate-finish', onNavigate);
+  }
+
   if (!window._ytTwitchSwapperLoaded) {
     window._ytTwitchSwapperLoaded = true;
     setTimeout(runSwapper, 5000);
