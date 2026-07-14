@@ -433,6 +433,12 @@
     const secondaryInner = document.getElementById('secondary-inner');
     const theatre = isTheatreMode();
 
+    // No live chat on this video — don't show widget
+    if (!ytChat && !theatre) {
+      cleanupSwapper();
+      return;
+    }
+
     // In theatre mode secondary-inner may not exist — that's fine
     if (!secondaryInner && !theatre) {
       if (!window._ytTwitchSwapperPending) {
@@ -501,20 +507,21 @@
       resizeBox.style.left = '0';
       resizeBox.style.right = '0';
       resizeBox.style.bottom = '0';
-      resizeBox.style.height = 'auto';
-      resizeBox.style.minHeight = '0';
-      resizeBox.style.maxHeight = 'none';
-      resizeBox.style.resize = 'none';
+      resizeBox.style.setProperty('height', 'auto', 'important');
+      resizeBox.style.setProperty('min-height', '0', 'important');
+      resizeBox.style.setProperty('max-height', 'none', 'important');
+      resizeBox.style.setProperty('resize', 'none', 'important');
     } else {
       resizeBox.style.position = 'relative';
       resizeBox.style.top = '';
       resizeBox.style.left = '';
       resizeBox.style.right = '';
       resizeBox.style.bottom = '';
-      resizeBox.style.height = localStorage.getItem(chatHeightKey) || '400px';
-      resizeBox.style.minHeight = '250px';
-      resizeBox.style.maxHeight = '90vh';
-      resizeBox.style.resize = 'vertical';
+      const savedHeight = localStorage.getItem(chatHeightKey);
+      resizeBox.style.setProperty('height', savedHeight || '400px', 'important');
+      resizeBox.style.setProperty('min-height', '250px', 'important');
+      resizeBox.style.setProperty('max-height', '90vh', 'important');
+      resizeBox.style.setProperty('resize', 'vertical', 'important');
     }
 
     // Insert resizeBox into host
@@ -619,12 +626,15 @@
       updateToggleLabel();
     };
 
-    resizeBox.addEventListener('mouseup', function () {
-      localStorage.setItem(chatHeightKey, resizeBox.style.height);
-    });
-    resizeBox.addEventListener('touchend', function () {
-      localStorage.setItem(chatHeightKey, resizeBox.style.height);
-    });
+    if (!resizeBox._ytTwitchResizeBound) {
+      resizeBox._ytTwitchResizeBound = true;
+      resizeBox.addEventListener('mouseup', function () {
+        localStorage.setItem(chatHeightKey, resizeBox.style.height);
+      });
+      resizeBox.addEventListener('touchend', function () {
+        localStorage.setItem(chatHeightKey, resizeBox.style.height);
+      });
+    }
 
     // Observer: keep fighting YouTube when it tries to collapse #secondary
     if (window._ytTwitchSecondaryObserver) {
